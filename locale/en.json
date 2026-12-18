@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "CodeGraph",
+    "description": "Mounts CodeGraph MCP tools for the repository each session is working in, and adds a sidebar panel for index status, symbol search, call chains, and sync/index."
+  }
+}

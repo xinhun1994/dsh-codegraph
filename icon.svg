@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" role="img" aria-label="CodeGraph">
+  <!-- @AI-Begin V1v0K 20261126 Claude Code -->
+  <!-- 左侧代码行 + 右侧两个符号节点，用折线连到中间节点：表示「代码」与「图」是一体的。 -->
+  <g fill="none" stroke="#1A6EFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3.5 6h6.2M3.5 12h4.4M3.5 18h6.2" />
+    <circle cx="16.8" cy="6.8" r="2.6" />
+    <circle cx="16.8" cy="17.2" r="2.6" />
+    <circle cx="10.8" cy="12" r="2.1" />
+    <path d="M12.6 10.9l2.2-2.1M12.6 13.1l2.2 2.1" />
+  </g>
+  <!-- @AI-End V1v0K 20261126 Claude Code -->
+  <!-- @AI-Begin V2w1L 20261126 Claude Code -->
+  <!-- 一个深色强调点：图形之外的「已索引」标记，避免整枚图标只有单一蓝色。 -->
+  <circle cx="20.6" cy="12" r="1" fill="#111111" />
+  <!-- @AI-End V2w1L 20261126 Claude Code -->
+</svg>

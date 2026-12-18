@@ -1,0 +1,35 @@
+# @AI-Begin Y1t8H 20261126 Claude Code
+# dsh-codegraph bundle patch：挂载 Host 半（按会话项目挂载 codegraph MCP 工具 +
+# /api/dsh-codegraph 路由族），并加载 Client 半（./client）渲染侧栏入口与「Codegraph」面板。
+#
+# 配置项（全部可选；面板上的开关写在 <DSH_HOME>/dsh-codegraph/settings.json，
+# 优先级高于这里的 announceToAgent / usageGuidance）：
+#   enabled            总开关；false 时不启动任何子进程、不挂载工具（默认 true）
+#   serverName         工具命名空间，公开名 mcp__<serverName>__<tool>（默认 codegraph）
+#   command            codegraph 命令：PATH 上的名字或绝对路径（默认 codegraph）
+#                      本机独立安装布局示例：
+#                      C:\Users\<你>\AppData\Local\codegraph\current\bin\codegraph.cmd
+#   mcpArgs            拉起 MCP 服务用的参数（默认 serve --mcp）
+#   toolCallTimeoutMs  单次 MCP 工具调用超时毫秒（默认 60000）
+#   connectTimeoutMs   MCP 握手超时毫秒（默认 5000）
+#   cliTimeoutMs       查询类 CLI（status/query/callers/...）超时毫秒，0 = 不限时（默认 60000）
+#   indexTimeoutMs     索引类 CLI（sync/index/init）超时毫秒，0 = 不限时（默认 600000）
+#   watchIntervalMs    无索引会话的重新探测间隔毫秒，0 = 每条消息都探测（默认 2000）
+#   injectInstructions 是否把 codegraph initialize.instructions 注入系统提示词（默认 true）
+#   maxInstructionBytes 注入指引的字节上限（默认 32768，超限只跳过注入）
+# @AI-Begin Ta1r9 20261217 Claude Code
+#   trustedAddresses   面板路由额外放行的来源地址 / IPv4 CIDR 数组（默认 []，只认本机回环）；
+#                      支持精确 IPv4/IPv6 与 IPv4 CIDR（如 '100.73.254.60'、'100.64.0.0/10'），
+#                      sec-fetch-site: cross-site 仍一律拒绝
+# @AI-End Ta1r9 20261217 Claude Code
+- insert:
+    - id: codegraph
+      name: 'dsh-codegraph'
+      config:
+        enabled: true
+        serverName: codegraph
+        command: codegraph
+        # @AI-Begin Ta1s0 20261217 Claude Code
+        trustedAddresses: []
+        # @AI-End Ta1s0 20261217 Claude Code
+# @AI-End Y1t8H 20261126 Claude Code

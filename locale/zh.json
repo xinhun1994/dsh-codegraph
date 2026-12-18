@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "CodeGraph",
+    "description": "按会话所在项目挂载 CodeGraph 的 MCP 工具，并提供侧栏面板查看索引状态、搜索符号、下钻调用链、执行 sync/index。"
+  }
+}

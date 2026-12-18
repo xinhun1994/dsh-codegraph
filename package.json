@@ -1,0 +1,44 @@
+{
+  "name": "dsh-codegraph",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "把本机 CodeGraph 接进 DSH：按会话项目挂载 mcp__codegraph__* 工具，并提供侧栏「Codegraph」面板查看索引状态、搜索符号、下钻调用链、sync/index。",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "NOTICE"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/schemastery": "~3.18.5"
+  },
+  "scripts": {
+    "test": "node test/locate.test.mjs && node test/resolve.test.mjs && node test/cli.test.mjs && node test/contract.test.mjs && node test/startup.test.mjs && node test/agents.test.mjs && node test/panel/check-keys.mjs && node test/panel/mount-smoke.mjs && node test/graph.test.mjs && node test/http.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  }
+}
