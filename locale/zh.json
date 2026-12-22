@@ -2,5 +2,18 @@
   "meta": {
     "title": "CodeGraph",
     "description": "按会话所在项目挂载 CodeGraph 的 MCP 工具，并提供侧栏面板查看索引状态、搜索符号、下钻调用链、执行 sync/index。"
-  }
+  },
+  "version.title": "插件版本",
+  "version.local": "本地版本",
+  "version.latest": "最新版本",
+  "version.upToDate": "已是最新",
+  "version.hasUpdate": "有新版本",
+  "version.noRelease": "暂无发布版本",
+  "version.upgrade": "升级",
+  "version.upgrading": "升级中…",
+  "version.done": "升级完成",
+  "version.failed": "升级失败",
+  "version.checkFailed": "检查失败",
+  "version.centerMissing": "版本中心未启用",
+  "version.confirm": "确认升级 dsh-codegraph 到最新版本？"
 }

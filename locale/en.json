@@ -2,5 +2,18 @@
   "meta": {
     "title": "CodeGraph",
     "description": "Mounts CodeGraph MCP tools for the repository each session is working in, and adds a sidebar panel for index status, symbol search, call chains, and sync/index."
-  }
+  },
+  "version.title": "Plugin version",
+  "version.local": "Local version",
+  "version.latest": "Latest version",
+  "version.upToDate": "Up to date",
+  "version.hasUpdate": "Update available",
+  "version.noRelease": "No release yet",
+  "version.upgrade": "Upgrade",
+  "version.upgrading": "Upgrading…",
+  "version.done": "Upgrade complete",
+  "version.failed": "Upgrade failed",
+  "version.checkFailed": "Check failed",
+  "version.centerMissing": "Version center is not enabled",
+  "version.confirm": "Upgrade dsh-codegraph to the latest version?"
 }

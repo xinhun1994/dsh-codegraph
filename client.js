@@ -289,6 +289,19 @@ window.__ModuleLoader__.load({
       'footer.host': 'Host {version} · 挂载 {mounts} · CLI {cli}',
       'footer.hostDown': 'Host 不可达：{error}',
       'footer.disabled': '插件已停用',
+      'version.title': '插件版本',
+      'version.local': '本地版本',
+      'version.latest': '最新版本',
+      'version.upToDate': '已是最新',
+      'version.hasUpdate': '有新版本',
+      'version.noRelease': '暂无发布版本',
+      'version.upgrade': '升级',
+      'version.upgrading': '升级中…',
+      'version.done': '升级完成',
+      'version.failed': '升级失败',
+      'version.checkFailed': '检查失败',
+      'version.centerMissing': '版本中心未启用',
+      'version.confirm': '确认升级 dsh-codegraph 到最新版本？',
       // @AI-Begin Jk2wF 20261126 Claude Code
       'section.graph': '代码图谱',
       'graph.levelAria': '图谱级别',
@@ -472,6 +485,19 @@ window.__ModuleLoader__.load({
       'footer.host': 'Host {version} · mounts {mounts} · CLI {cli}',
       'footer.hostDown': 'Host unreachable: {error}',
       'footer.disabled': 'Plugin disabled',
+      'version.title': 'Plugin version',
+      'version.local': 'Local version',
+      'version.latest': 'Latest version',
+      'version.upToDate': 'Up to date',
+      'version.hasUpdate': 'Update available',
+      'version.noRelease': 'No release yet',
+      'version.upgrade': 'Upgrade',
+      'version.upgrading': 'Upgrading…',
+      'version.done': 'Upgrade complete',
+      'version.failed': 'Upgrade failed',
+      'version.checkFailed': 'Check failed',
+      'version.centerMissing': 'Version center is not enabled',
+      'version.confirm': 'Upgrade dsh-codegraph to the latest version?',
       // @AI-Begin Wm6tR 20261126 Claude Code
       'section.graph': 'Code graph',
       'graph.levelAria': 'Graph level',
@@ -1048,6 +1074,18 @@ window.__ModuleLoader__.load({
       '.cg-entry:focus-visible{outline:1px solid #6B6B6B;outline-offset:2px}',
       '.cg-entry:disabled{opacity:.4;cursor:default}',
       '.cg-btn--sm{min-height:32px;padding:4px 12px;font-size:13px}',
+      '.cg-version{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;width:100%;min-width:0;font-size:13px;line-height:1.6;color:#6B6B6B}',
+      '.cg-versionTitle{font-weight:600;color:#111111;white-space:nowrap}',
+      '.cg-versionValue{color:#111111;font-variant-numeric:tabular-nums}',
+      '.cg-versionState{min-width:0;color:#6B6B6B;overflow-wrap:anywhere}',
+      '.cg-versionState[data-state="update"]{color:var(--cg-accent)}',
+      '.cg-versionState[data-state="error"]{color:#111111;font-weight:600}',
+      '.cg-versionMsg{min-width:0;overflow-wrap:anywhere}',
+      '.cg-versionMsg[data-tone="ok"]{color:var(--cg-accent)}',
+      '.cg-versionMsg[data-tone="error"]{color:#111111;font-weight:600}',
+      '.cg-versionSpacer{flex:1 1 auto}',
+      '@media (max-width:760px){.cg-version{gap:4px 8px}}',
+      '@media (max-height:520px){.cg-version{gap:2px 8px}.cg-footer{margin-top:24px;padding-top:8px}}',
       '.cg-agent{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid #EAEAEA}',
       '.cg-agentMain{display:flex;flex-direction:column;gap:4px;min-width:0}',
       '.cg-agentId{color:#111111;font-family:ui-monospace,SFMono-Regular,Consolas,"Courier New",monospace;font-size:13px;font-weight:600;line-height:1.6;word-break:break-all}',
@@ -2732,6 +2770,259 @@ window.__ModuleLoader__.load({
     }
     // @AI-End Ag5rX 20261126 Claude Code
 
+    /** 本插件在版本中心里的名称。 */
+    const VERSION_PLUGIN_NAME = 'dsh-codegraph';
+    /** 版本中心（dsh-plugin-groups）提供的同源路由前缀。 */
+    const VERSION_API_BASE = '/api/dsh-plugin-groups/versions';
+
+    /**
+     * 判断值是否为普通 JSON 对象。
+     * @param value - 任意值。
+     * @returns 是否为非数组对象。
+     */
+    function isJsonRecord(value) {
+      return value !== null && typeof value === 'object' && !Array.isArray(value);
+    }
+
+    /**
+     * 取可用的 fetch 实现：浏览器优先 window.fetch，其余环境回退到全局 fetch。
+     * @returns fetch 函数或 null。
+     */
+    function versionFetcher() {
+      if (typeof window !== 'undefined' && window !== null && typeof window.fetch === 'function') {
+        return window.fetch.bind(window);
+      }
+      if (typeof fetch === 'function') return fetch.bind(globalThis);
+      return null;
+    }
+
+    /**
+     * 请求版本中心 JSON 路由。
+     * @param suffix - `/list` 或 `/upgrade`。
+     * @param options - `{ method, body }`。
+     * @returns 解析后的响应体；HTTP 非 2xx 时抛出异常。
+     */
+    async function requestVersionJson(suffix, options) {
+      const fetcher = versionFetcher();
+      if (fetcher === null) throw new Error('fetch unavailable');
+      const opts = isJsonRecord(options) ? options : {};
+      const method = typeof opts.method === 'string' ? opts.method : 'GET';
+      const init = { method, credentials: 'same-origin', headers: { accept: 'application/json' } };
+      if (opts.body !== undefined) {
+        init.headers['content-type'] = 'application/json';
+        init.body = JSON.stringify(opts.body);
+      }
+      const response = await fetcher(`${VERSION_API_BASE}${suffix}`, init);
+      let payload = null;
+      try {
+        payload = await response.json();
+      } catch {
+        payload = null;
+      }
+      if (!isJsonRecord(response) || response.ok !== true) {
+        const status = isJsonRecord(response) && typeof response.status === 'number' ? response.status : 0;
+        const detail = isJsonRecord(payload) && typeof payload.message === 'string' && payload.message !== ''
+          ? payload.message
+          : `HTTP ${status}`;
+        const failure = new Error(detail);
+        failure.status = status;
+        throw failure;
+      }
+      return payload;
+    }
+
+    /** 版本升级运行态：放在组件外，关闭面板重开或重新挂载时升级中状态与结果不丢失。 */
+    const versionUpgradeState = { phase: 'idle', message: '', version: '' };
+    /** 订阅升级运行态变化的回调集合（同一时刻最多挂载一个版本卡片）。 */
+    const versionUpgradeListeners = new Set();
+
+    /**
+     * 更新升级运行态并通知已挂载的版本卡片。
+     * @param phase - idle / upgrading / done / failed。
+     * @param message - 版本中心返回的附加信息。
+     * @param version - 升级后的版本号。
+     * @returns void
+     */
+    function publishVersionUpgrade(phase, message, version) {
+      versionUpgradeState.phase = phase;
+      versionUpgradeState.message = message;
+      versionUpgradeState.version = version;
+      versionUpgradeListeners.forEach((listener) => {
+        try {
+          listener(phase, message, version);
+        } catch {
+          // 单个监听器异常不应打断升级流程。
+        }
+      });
+    }
+
+    /**
+     * 延后一拍执行首次版本探测：面板先完成首屏渲染，无定时器的宿主环境则跳过探测。
+     * @param callback - 探测回调。
+     * @returns 取消函数。
+     */
+    function scheduleVersionProbe(callback) {
+      const timer = typeof window !== 'undefined' && window !== null && typeof window.setTimeout === 'function'
+        ? window.setTimeout.bind(window)
+        : (typeof setTimeout === 'function' ? setTimeout : null);
+      if (timer === null) return () => {};
+      const id = timer(callback, 0);
+      return () => {
+        const cancel = typeof window !== 'undefined' && window !== null && typeof window.clearTimeout === 'function'
+          ? window.clearTimeout.bind(window)
+          : (typeof clearTimeout === 'function' ? clearTimeout : () => {});
+        cancel(id);
+      };
+    }
+
+    /**
+     * 面板页脚里的插件版本卡片：展示本地版本与最新版本，有新版本时可一键升级。
+     * 检测与升级由 dsh-plugin-groups 的版本中心路由完成，路由不可用时降级提示。
+     * @returns 版本卡片元素。
+     */
+    function VersionCard() {
+      const [state, setState] = React.useState({ phase: 'loading', item: null });
+      const [reload, setReload] = React.useState(0);
+      const [upgrade, setUpgrade] = React.useState(() => ({
+        phase: versionUpgradeState.phase,
+        message: versionUpgradeState.message,
+      }));
+
+      React.useEffect(() => {
+        const listener = (phase, message, version) => {
+          setUpgrade({ phase, message });
+          if (phase !== 'done') return;
+          // 成功升级后先把旧条目改为已是最新，刷新期间按钮既不可见也不会被重复点击。
+          setState((previous) => {
+            if (!isJsonRecord(previous.item)) return previous;
+            const nextItem = Object.assign({}, previous.item, { hasUpdate: false });
+            if (version !== '') nextItem.local = version;
+            return { phase: 'refreshing', item: nextItem };
+          });
+          setReload((value) => value + 1);
+        };
+        versionUpgradeListeners.add(listener);
+        return () => {
+          versionUpgradeListeners.delete(listener);
+        };
+      }, []);
+
+      React.useEffect(() => {
+        let alive = true;
+        setState((previous) => ({
+          phase: previous.item === null ? 'loading' : 'refreshing',
+          item: previous.item,
+        }));
+        // 刷新失败保留上一份可用结果；只有首次探测失败才降级为未启用。
+        const fallback = (previous) => (isJsonRecord(previous.item)
+          ? { phase: 'ready', item: previous.item }
+          : { phase: 'missing', item: null });
+        const cancel = scheduleVersionProbe(() => {
+          if (!alive) return;
+          requestVersionJson('/list', { method: 'GET' })
+            .then((data) => {
+              if (!alive) return;
+              if (!isJsonRecord(data) || data.ok !== true) {
+                setState(fallback);
+                return;
+              }
+              const plugins = isJsonRecord(data) && Array.isArray(data.plugins) ? data.plugins : [];
+              const found = plugins.find((plugin) => isJsonRecord(plugin) && plugin.name === VERSION_PLUGIN_NAME);
+              setState({ phase: 'ready', item: found === undefined ? null : found });
+            })
+            .catch(() => {
+              // 路由不存在（404）或请求异常时首次降级为「版本中心未启用」。
+              if (!alive) return;
+              setState(fallback);
+            });
+        });
+        return () => {
+          alive = false;
+          cancel();
+        };
+      }, [reload]);
+
+      /** 二次确认后调用版本中心升级本插件；完成后由监听器刷新版本列表。 */
+      const doUpgrade = () => {
+        if (versionUpgradeState.phase === 'upgrading' || state.phase === 'refreshing') return;
+        if (typeof window !== 'undefined' && window !== null && typeof window.confirm === 'function'
+          && window.confirm(t('version.confirm')) !== true) {
+          return;
+        }
+        publishVersionUpgrade('upgrading', '', '');
+        requestVersionJson('/upgrade', { method: 'POST', body: { name: VERSION_PLUGIN_NAME } })
+          .then((data) => {
+            const ok = isJsonRecord(data) && data.ok === true;
+            const message = isJsonRecord(data) && typeof data.message === 'string' ? data.message : '';
+            const version = isJsonRecord(data) && typeof data.version === 'string' ? data.version : '';
+            publishVersionUpgrade(ok ? 'done' : 'failed', message, ok ? version : '');
+          })
+          .catch((error) => {
+            publishVersionUpgrade('failed', messageOf(error), '');
+          });
+      };
+
+      const upgrading = upgrade.phase === 'upgrading';
+      const refreshing = state.phase === 'refreshing';
+      const resultTone = upgrade.phase === 'failed' ? 'error' : 'ok';
+      const resultText = upgrade.phase === 'done'
+        ? t('version.done') + (upgrade.message !== '' ? ` · ${upgrade.message}` : '')
+        : (upgrade.phase === 'failed'
+          ? t('version.failed') + (upgrade.message !== '' ? ` · ${upgrade.message}` : '')
+          : '');
+
+      if (state.phase === 'missing') {
+        return h('div', { className: 'cg-version' },
+          h('span', { className: 'cg-versionTitle' }, t('version.title')),
+          h('span', { className: 'cg-versionState' }, t('version.centerMissing')),
+          resultText !== ''
+            ? h('span', { className: 'cg-versionMsg', 'data-tone': resultTone, role: resultTone === 'error' ? 'alert' : 'status' }, resultText)
+            : null);
+      }
+      if (state.phase === 'loading') {
+        return h('div', { className: 'cg-version' },
+          h('span', { className: 'cg-versionTitle' }, t('version.title')),
+          h('span', { className: 'cg-versionState' }, t('label.loading')));
+      }
+
+      const item = isJsonRecord(state.item) ? state.item : null;
+      const local = item !== null && typeof item.local === 'string' && item.local !== '' ? item.local : '—';
+      const latest = item !== null && typeof item.latest === 'string' && item.latest !== '' ? item.latest : '—';
+      const hasUpdate = item !== null && item.hasUpdate === true;
+      const itemMessage = item !== null && typeof item.message === 'string' ? item.message : '';
+      const failedCheck = item !== null && item.state === 'error';
+      const checkDetail = failedCheck && itemMessage !== '' ? itemMessage : '';
+      const noRelease = item === null || item.state === 'no-release' || latest === '—';
+      const statusKind = failedCheck ? 'error' : (hasUpdate ? 'update' : (noRelease ? 'none' : 'ok'));
+      const statusText = failedCheck
+        ? t('version.checkFailed')
+        : (hasUpdate ? t('version.hasUpdate') : (noRelease ? t('version.noRelease') : t('version.upToDate')));
+
+      return h('div', { className: 'cg-version' },
+        h('span', { className: 'cg-versionTitle' }, t('version.title')),
+        h('span', { className: 'cg-kv' },
+          t('version.local'), ' ', h('span', { className: 'cg-versionValue' }, local)),
+        h('span', { className: 'cg-kv' },
+          t('version.latest'), ' ', h('span', { className: 'cg-versionValue' }, latest)),
+        h('span', { className: 'cg-versionState', 'data-state': statusKind }, statusText),
+        checkDetail !== ''
+          ? h('span', { className: 'cg-versionMsg', 'data-tone': 'error', role: 'alert' }, checkDetail)
+          : null,
+        resultText !== ''
+          ? h('span', { className: 'cg-versionMsg', 'data-tone': resultTone, role: resultTone === 'error' ? 'alert' : 'status' }, resultText)
+          : null,
+        h('span', { className: 'cg-versionSpacer' }),
+        hasUpdate
+          ? h('button', {
+            type: 'button',
+            className: 'cg-btn cg-btn--sm cg-btn--primary',
+            disabled: upgrading || refreshing,
+            'aria-busy': upgrading ? 'true' : undefined,
+            onClick: doUpgrade,
+          }, upgrading ? t('version.upgrading') : t('version.upgrade'))
+          : null);
+    }
+
     // @AI-Begin Pg9mH 20261126 Claude Code
     /**
      * 面板主体：首屏 `/settings` → 并发 `/projects` + `/status` + `/agents`；
@@ -3305,7 +3596,8 @@ window.__ModuleLoader__.load({
           }),
           h('div', { className: 'cg-footer' },
             h('span', null, healthText),
-            h('span', null, t('hint.localOnly')))));
+            h('span', null, t('hint.localOnly')),
+            h(VersionCard))));
     }
     // @AI-End Pg9mH 20261126 Claude Code
 

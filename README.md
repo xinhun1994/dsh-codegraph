@@ -9,6 +9,7 @@
 <!-- @AI-Begin XUDTr 20261215 Claude Code -->
 3. **会话头部入口**：会话头部提供「CodeGraph」按钮，点击后跳转到当前会话所属工程的 CodeGraph 主面板（`main` 面板 key = `codegraph`）。
 <!-- @AI-End XUDTr 20261215 Claude Code -->
+4. **插件版本区**：面板页脚展示本插件的本地版本与 GitHub Release 最新版本，有新版本时提供一键升级；检测与升级复用 `dsh-plugin-groups` 的版本中心同源路由，路由不可用时降级提示「版本中心未启用」。
 
 ## 为什么需要它
 
