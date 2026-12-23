@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "CodeGraph",
-    "description": "Mounts CodeGraph MCP tools for the repository each session is working in, and adds a sidebar panel for index status, symbol search, call chains, and sync/index."
+    "description": "Mounts CodeGraph MCP tools for the repository each session is working in, and adds a sidebar panel for index status, symbol search, call chains, sync/index, and checking, installing or updating the CodeGraph CLI."
   },
   "version.title": "Plugin version",
   "version.local": "Local version",

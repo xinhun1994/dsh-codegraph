@@ -5,8 +5,8 @@
  * 只读 `client.js`，不启动浏览器：
  * 1. 抽出 zh / en 两个字典，断言键集完全一致、无空值、无重复键；
  * 2. 断言 loader id、PANEL_ID、PANEL_ORDER、ROUTES 前缀正确；
- * 3. 断言 `client.js` 里 `${ROUTES}/xxx` 的每个 xxx 都在契约 §3.7 的 19 条路由里，
- *    并反向断言 17 个不同路径全部被声明（`/settings` 同时承载 GET 与 POST）；
+ * 3. 断言 `client.js` 里 `${ROUTES}/xxx` 的每个 xxx 都在契约 §3.7 的 21 条路由里，
+ *    并反向断言 18 个不同路径全部被声明（`/settings`、`/agents`、`/version` 同时承载 GET 与 POST）；
  * 4. 断言每个代码块的 `@AI-Begin` / `@AI-End` 成对且同 ID；
  * 5. 按 §5 第 8 条自检 CSS：色值白名单、无渐变无阴影、字重只有 400/600、
  *    字号不小于 12px、圆角不超过 8px、过渡只做 opacity/transform、类名统一 `cg-` 前缀。
@@ -107,7 +107,7 @@ check("注册了 sidebar.panellist 与配对 id/order",
   source.includes("name: 'sidebar.panellist'") && source.includes('id: PANEL_ID') && source.includes('order: PANEL_ORDER'));
 
 /**
- * 契约 §3.7 的 19 条路由（`/settings` 与 `/agents` 同时有 GET 与 POST，所以不同路径是 17 个）。
+ * 契约 §3.7 的 21 条路由（`/settings`、`/agents`、`/version` 同时有 GET 与 POST，所以不同路径是 18 个）。
  * 硬编码在这里，client.js 只要引用别的路径就失败。
  */
 const ROUTE_ROWS = [
@@ -130,6 +130,8 @@ const ROUTE_ROWS = [
   { method: 'POST', path: '/settings' },
   { method: 'POST', path: '/reprobe' },
   { method: 'POST', path: '/cancel' },
+  { method: 'GET', path: '/version' },
+  { method: 'POST', path: '/version' },
   { method: 'GET', path: '/diagnose' },
   // @AI-Begin Aq7gK 20261126 Claude Code
   { method: 'GET', path: '/graph' },
@@ -153,7 +155,7 @@ const apiPairs = [...apiBlock.matchAll(/^\s*([A-Za-z0-9_]+):\s*`\$\{ROUTES\}(\/[
   .map((match) => ({ key: match[1], path: match[2] }));
 const wrongPairs = apiPairs.filter((pair) => pair.path !== '/' + pair.key);
 // @AI-Begin Bs9hL 20261126 Claude Code
-check('API 声明了 17 条路径', apiPairs.length === 17, String(apiPairs.length));
+check('API 声明了 18 条路径', apiPairs.length === 18, String(apiPairs.length));
 // @AI-End Bs9hL 20261126 Claude Code
 check('API 键与路由逐字对应', apiPairs.length > 0 && wrongPairs.length === 0, JSON.stringify(wrongPairs));
 check('API 声明数与 ${ROUTES} 引用数一致', apiPairs.length === routeReferences.length,
@@ -162,9 +164,9 @@ check('API 声明数与 ${ROUTES} 引用数一致', apiPairs.length === routeRef
 const declaredPaths = new Set(apiPairs.map((pair) => pair.path));
 const missingRoutes = [...allowedPaths].filter((path) => !declaredPaths.has(path));
 // @AI-Begin Ct3jM 20261126 Claude Code
-check('契约 §3.7 的 17 个不同路径全部已声明', missingRoutes.length === 0, JSON.stringify(missingRoutes));
+check('契约 §3.7 的 18 个不同路径全部已声明', missingRoutes.length === 0, JSON.stringify(missingRoutes));
 // @AI-Begin yubhB 20261215 Claude Code
-check('路由清单确为 19 行 / 17 个路径', ROUTE_ROWS.length === 19 && allowedPaths.size === 17,
+check('路由清单确为 21 行 / 18 个路径', ROUTE_ROWS.length === 21 && allowedPaths.size === 18,
   String(ROUTE_ROWS.length) + ' 行 / ' + String(allowedPaths.size) + ' 路径');
 // @AI-End yubhB 20261215 Claude Code
 // @AI-End Ct3jM 20261126 Claude Code

@@ -516,10 +516,10 @@ check('渲染出 h1.cg-title 且文案为 page.title', titleElement !== undefine
   JSON.stringify(titleTexts));
 check('渲染树包含中文副标题', pageText.includes('查看当前项目的 CodeGraph 索引状态'));
 
-// 结构化核对七个 section 各自的标题：整页文本 includes 会被副标题 / 空态文案蒙混过关。
+// 结构化核对八个 section 各自的标题：整页文本 includes 会被副标题 / 空态文案蒙混过关。
 // 每个 section 的标题是 `h2.cg-sectionTitle > span` 的第一个 span。
 // @AI-Begin Du5kQ 20261126 Claude Code
-const EXPECTED_SECTIONS = ['项目', '索引状态', '索引维护', '符号搜索', '代码图谱', '详情', 'Agent 集成'];
+const EXPECTED_SECTIONS = ['项目', 'CodeGraph CLI', '索引状态', '索引维护', '符号搜索', '代码图谱', '详情', 'Agent 集成'];
 // @AI-End Du5kQ 20261126 Claude Code
 const sectionTitles = renderedElements
   .filter((element) => element.type === 'section' && element.props !== null
@@ -536,7 +536,7 @@ const sectionTitles = renderedElements
     return labelTexts.join('');
   });
 // @AI-Begin Ev7mR 20261126 Claude Code
-check('七个 section 各自渲染出 sectionTitle',
+check('八个 section 各自渲染出 sectionTitle',
   sectionTitles.length === EXPECTED_SECTIONS.length
     && EXPECTED_SECTIONS.every((label) => sectionTitles.includes(label)),
   JSON.stringify(sectionTitles));
@@ -562,6 +562,8 @@ check('首屏发起了 /settings 请求',
   fetchUrls.some((url) => url === '/api/dsh-codegraph/settings'), JSON.stringify(fetchUrls));
 check('首屏发起了 /health 轮询请求',
   fetchUrls.some((url) => url === '/api/dsh-codegraph/health'), JSON.stringify(fetchUrls));
+check('首屏发起了 /version 版本查询',
+  fetchUrls.some((url) => url === '/api/dsh-codegraph/version'), JSON.stringify(fetchUrls));
 check('settings 就绪后并发请求 /projects',
   fetchUrls.some((url) => url === '/api/dsh-codegraph/projects'), JSON.stringify(fetchUrls));
 check('settings 就绪后并发请求 /status 且带上生效路径',

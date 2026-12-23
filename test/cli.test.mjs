@@ -11,7 +11,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 // @AI-Begin F8o9P 20261126 Claude Code
-import { createCliRunner, probeCli } from '../lib/cli.js';
+import {
+  buildWindowsBundleUpdateScript,
+  compareVersions,
+  createCliRunner,
+  detectWindowsCodegraphBundle,
+  fetchLatestCodegraphVersion,
+  installCodegraphCli,
+  isVersionSpec,
+  normalizeVersion,
+  probeCli,
+  resetLatestVersionCache,
+  runWindowsBundleUpdate,
+} from '../lib/cli.js';
 // @AI-End F8o9P 20261126 Claude Code
 // @AI-Begin Fi1a2 20261126 Claude Code
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -602,3 +614,553 @@ test('/query 只在 JSON 解析失败时回填 raw', async () => {
   assert.equal(broken.body.raw, 'not json');
 });
 // @AI-End Fu3m4 20261126 Claude Code
+
+test('compareVersions / normalizeVersion / isVersionSpec 基础语义', () => {
+  assert.equal(compareVersions('1.6.7', '1.6.4'), 1);
+  assert.equal(compareVersions('1.5.0', '1.6.7'), -1);
+  assert.equal(compareVersions('v1.6.7', '1.6.7'), 0);
+  assert.equal(compareVersions('1.6.7-beta.1', '1.6.7'), 0);
+  assert.equal(compareVersions('1.6', '1.6.0'), 0);
+  assert.equal(normalizeVersion('v1.6.7'), '1.6.7');
+  assert.equal(normalizeVersion(' 1.6.7 '), '1.6.7');
+  assert.equal(isVersionSpec('1.6.7'), true);
+  assert.equal(isVersionSpec('v1.6.7-beta.1'), true);
+  assert.equal(isVersionSpec('latest'), false);
+  assert.equal(isVersionSpec('1.6.7; rm -rf /'), false);
+});
+
+test('fetchLatestCodegraphVersion 命中缓存、force 绕过缓存且失败不缓存', async () => {
+  resetLatestVersionCache();
+  let calls = 0;
+  let requestedUrl = '';
+  let requestedInit;
+  const fetchImpl = async (url, init) => {
+    calls += 1;
+    requestedUrl = String(url);
+    requestedInit = init;
+    return { ok: true, status: 200, json: async () => ({ version: '1.6.7' }) };
+  };
+  const first = await fetchLatestCodegraphVersion({ fetchImpl });
+  assert.equal(first.latest, '1.6.7');
+  assert.equal(first.error, '');
+  assert.equal(calls, 1);
+  assert.equal(requestedUrl, 'https://registry.npmjs.org/@colbymchenry/codegraph/latest');
+  assert.equal(requestedInit.headers.accept, 'application/json');
+
+  // 缓存命中：换一个会抛错的 fetch 也不应再发请求。
+  const cached = await fetchLatestCodegraphVersion({
+    fetchImpl: async () => {
+      throw new Error('should not be called');
+    },
+  });
+  assert.equal(cached.latest, '1.6.7');
+  assert.equal(cached.error, '');
+
+  const forced = await fetchLatestCodegraphVersion({
+    force: true,
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ version: '1.6.8' }) }),
+  });
+  assert.equal(forced.latest, '1.6.8');
+
+  resetLatestVersionCache();
+  const failed = await fetchLatestCodegraphVersion({
+    fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }),
+  });
+  assert.equal(failed.latest, '');
+  assert.match(failed.error, /HTTP 503/);
+
+  const networkFailed = await fetchLatestCodegraphVersion({
+    fetchImpl: async () => {
+      throw new Error('offline');
+    },
+  });
+  assert.equal(networkFailed.latest, '');
+  assert.match(networkFailed.error, /查询 npm 最新版本失败：offline/);
+  resetLatestVersionCache();
+});
+
+test('installCodegraphCli 构造 npm 全局安装命令（POSIX / Windows / 缺失 npm）', async () => {
+  const spawned = [];
+  const posix = {
+    async resolveExecutable(name) {
+      assert.equal(name, 'npm');
+      return '/usr/bin/npm';
+    },
+    spawn(options) {
+      spawned.push(options);
+      return valueHandle({ stdoutValue: 'added 1 package', stderrValue: '' });
+    },
+  };
+  const posixResult = await installCodegraphCli({
+    subprocess: posix,
+    version: 'v1.6.7',
+    platform: 'linux',
+    timeoutMs: 1000,
+  });
+  assert.equal(posixResult.ok, true);
+  assert.equal(posixResult.stdout, 'added 1 package');
+  assert.deepEqual(spawned[0].argv, ['/usr/bin/npm', 'install', '-g', '@colbymchenry/codegraph@1.6.7']);
+  assert.equal(spawned[0].stdio.stdin, 'ignore');
+
+  let winSpawn;
+  const windows = {
+    async resolveExecutable() {
+      return 'C:\\Program Files\\nodejs\\npm.cmd';
+    },
+    spawn(options) {
+      winSpawn = options;
+      return valueHandle({ stdoutValue: 'ok', stderrValue: '' });
+    },
+  };
+  const winResult = await installCodegraphCli({
+    subprocess: windows,
+    version: '1.6.7',
+    platform: 'win32',
+    timeoutMs: 1000,
+  });
+  assert.equal(winResult.ok, true);
+  assert.deepEqual(winSpawn.argv, [
+    'cmd.exe',
+    '/d',
+    '/s',
+    '/c',
+    '"C:\\Program Files\\nodejs\\npm.cmd" install -g @colbymchenry/codegraph@1.6.7',
+  ]);
+
+  const latestResult = await installCodegraphCli({
+    subprocess: {
+      async resolveExecutable() {
+        return '/usr/bin/npm';
+      },
+      spawn() {
+        return valueHandle({ stdoutValue: 'ok', stderrValue: '' });
+      },
+    },
+    platform: 'linux',
+    timeoutMs: 1000,
+  });
+  assert.equal(latestResult.ok, true);
+
+  const missingNpm = await installCodegraphCli({
+    subprocess: {
+      async resolveExecutable() {
+        throw new Error('ENOENT');
+      },
+      spawn() {
+        throw new Error('should not spawn');
+      },
+    },
+    platform: 'linux',
+  });
+  assert.equal(missingNpm.ok, false);
+  assert.match(missingNpm.error, /未找到 npm/);
+});
+
+test('POST /version 已安装时执行 codegraph upgrade <version> 并复探到新版本', async () => {
+  let probes = 0;
+  const harness = versionRouteHarness({
+    cli: { available: true, version: '1.5.0', error: '', layout: 'node-entry', probedAt: Date.now() },
+  });
+  harness.state.reprobe = async () => {
+    probes += 1;
+    harness.state.cli = {
+      ...harness.state.cli,
+      available: true,
+      version: probes >= 2 ? '1.6.7' : '1.5.0',
+      probedAt: Date.now(),
+    };
+    return harness.state.cli;
+  };
+
+  const response = await harness.call('POST', '/api/dsh-codegraph/version', {
+    action: 'update',
+    version: '1.6.7',
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.ok, true, JSON.stringify(response.body));
+  assert.equal(response.body.action, 'update');
+  assert.equal(response.body.previousVersion, '1.5.0');
+  assert.equal(response.body.version, '1.6.7');
+  assert.equal(probes, 2);
+  assert.equal(harness.state.calls.length, 1);
+  assert.deepEqual(harness.state.calls[0].args, ['upgrade', '1.6.7']);
+  assert.equal(harness.state.calls[0].timeoutMs, 1000);
+});
+
+test('POST /version 未安装时调用 npm 全局安装并复探为已安装', async () => {
+  const spawned = [];
+  let probes = 0;
+  const harness = versionRouteHarness();
+  const npmPath = process.platform === 'win32' ? 'C:\\Program Files\\nodejs\\npm.cmd' : '/usr/bin/npm';
+  harness.state.subprocess = {
+    async resolveExecutable(name) {
+      assert.equal(name, 'npm');
+      return npmPath;
+    },
+    spawn(options) {
+      spawned.push(options);
+      return valueHandle({ stdoutValue: 'added 1 package', stderrValue: '' });
+    },
+  };
+  harness.state.reprobe = async () => {
+    probes += 1;
+    harness.state.cli = probes >= 2
+      ? { available: true, version: '1.6.7', error: '', layout: 'node-entry', probedAt: Date.now() }
+      : { available: false, version: '', error: 'not found', layout: '', probedAt: Date.now() };
+    return harness.state.cli;
+  };
+
+  const response = await harness.call('POST', '/api/dsh-codegraph/version', {
+    action: 'install',
+    version: '1.6.7',
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.ok, true, JSON.stringify(response.body));
+  assert.equal(response.body.action, 'install');
+  assert.equal(response.body.previousVersion, '');
+  assert.equal(response.body.version, '1.6.7');
+  assert.equal(probes, 2);
+  assert.equal(spawned.length, 1);
+  assert.match(spawned[0].argv.join(' '), /install -g @colbymchenry\/codegraph@1\.6\.7/);
+  if (process.platform === 'win32') assert.equal(spawned[0].argv[0], 'cmd.exe');
+});
+
+test('GET /version 拉取 npm 最新版、识别缺失 CLI，并容忍 registry 失败', async () => {
+  resetLatestVersionCache();
+  const originalFetch = globalThis.fetch;
+  let fetchUrl = '';
+  globalThis.fetch = async (url) => {
+    fetchUrl = String(url);
+    return { ok: true, status: 200, json: async () => ({ version: '1.6.7' }) };
+  };
+  try {
+    const harness = versionRouteHarness({
+      cli: { available: true, version: '1.5.0', error: '', layout: 'node-entry', probedAt: Date.now() },
+    });
+    harness.state.reprobe = async () => harness.state.cli;
+    const response = await harness.call('GET', '/api/dsh-codegraph/version');
+    assert.equal(response.status, 200);
+    assert.equal(response.body.ok, true);
+    assert.equal(response.body.installed, true);
+    assert.equal(response.body.current, '1.5.0');
+    assert.equal(response.body.latest, '1.6.7');
+    assert.equal(response.body.hasUpdate, true);
+    assert.equal(response.body.error, '');
+    assert.equal(fetchUrl, 'https://registry.npmjs.org/@colbymchenry/codegraph/latest');
+
+    harness.state.cli = { available: false, version: '', error: 'not found', layout: '', probedAt: Date.now() };
+    const missing = await harness.call('GET', '/api/dsh-codegraph/version?force=1');
+    assert.equal(missing.status, 200);
+    assert.equal(missing.body.ok, true);
+    assert.equal(missing.body.installed, false);
+    assert.equal(missing.body.current, '');
+    assert.equal(missing.body.hasUpdate, false);
+    assert.equal(missing.body.latest, '1.6.7');
+
+    resetLatestVersionCache();
+    globalThis.fetch = async () => ({ ok: false, status: 503, json: async () => ({}) });
+    harness.state.cli = { available: true, version: '1.5.0', error: '', layout: 'node-entry', probedAt: Date.now() };
+    const degraded = await harness.call('GET', '/api/dsh-codegraph/version?force=1');
+    assert.equal(degraded.status, 200);
+    assert.equal(degraded.body.ok, true);
+    assert.equal(degraded.body.installed, true);
+    assert.equal(degraded.body.current, '1.5.0');
+    assert.equal(degraded.body.latest, '');
+    assert.match(degraded.body.error, /HTTP 503/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    resetLatestVersionCache();
+  }
+});
+
+test('POST /version 参数校验、状态冲突与版本未变化保护', async () => {
+  const installed = versionRouteHarness({
+    cli: { available: true, version: '1.5.0', error: '', layout: 'native', probedAt: Date.now() },
+  });
+  installed.state.reprobe = async () => installed.state.cli;
+
+  const badAction = await installed.call('POST', '/api/dsh-codegraph/version', { action: 'uninstall' });
+  assert.equal(badAction.status, 400);
+  assert.equal(badAction.body.ok, false);
+  assert.match(badAction.body.error, /action/);
+
+  const badVersion = await installed.call('POST', '/api/dsh-codegraph/version', {
+    action: 'update',
+    version: 'latest; rm -rf /',
+  });
+  assert.equal(badVersion.status, 400);
+  assert.equal(badVersion.body.ok, false);
+  assert.match(badVersion.body.error, /version/);
+
+  const installInstalled = await installed.call('POST', '/api/dsh-codegraph/version', { action: 'install' });
+  assert.equal(installInstalled.status, 409);
+  assert.equal(installInstalled.body.ok, false);
+
+  const missing = versionRouteHarness();
+  missing.state.reprobe = async () => missing.state.cli;
+  const updateMissing = await missing.call('POST', '/api/dsh-codegraph/version', { action: 'update' });
+  assert.equal(updateMissing.status, 409);
+  assert.equal(updateMissing.body.ok, false);
+
+  // 升级命令返回 0 但复探版本仍是旧的：不能误报成功。
+  installed.state.reprobe = async () => {
+    installed.state.cli = { ...installed.state.cli, available: true, version: '1.5.0', probedAt: Date.now() };
+    return installed.state.cli;
+  };
+  const stale = await installed.call('POST', '/api/dsh-codegraph/version', {
+    action: 'update',
+    version: '1.6.7',
+  });
+  assert.equal(stale.status, 200);
+  assert.equal(stale.body.ok, false);
+  assert.match(stale.body.error, /仍是旧版本/);
+});
+
+/** 造一个只挂载插件路由与最小 Host 状态的路由测试夹具。 */
+function versionRouteHarness(overrides = {}) {
+  const calls = [];
+  const defaultRunner = {
+    lastFailure: null,
+    list: () => [],
+    cancel: () => 0,
+    async run(request) {
+      calls.push(request);
+      return {
+        ok: true,
+        exitCode: 0,
+        signal: null,
+        stdout: 'Upgrade complete.',
+        stderr: '',
+        durationMs: 1,
+        timedOut: false,
+        cancelled: false,
+        argv: ['codegraph', ...request.args],
+        layout: 'native',
+      };
+    },
+  };
+  const state = {
+    closed: false,
+    version: '0.1.0',
+    startedAt: Date.now(),
+    config: { enabled: true, cliTimeoutMs: 1000, indexTimeoutMs: 1000 },
+    cli: { available: false, version: '', error: '', layout: '', probedAt: 0 },
+    runner: defaultRunner,
+    calls,
+    settings: { get: () => ({ defaultPath: '', recentPaths: [] }) },
+    mounts: {
+      firstRoot: () => undefined,
+      describe: () => ({ mounted: false, tools: [], agents: 0 }),
+      snapshot: () => [],
+      roots: () => [],
+    },
+    logger: { info() {}, warn() {}, debug() {}, error() {} },
+    subprocess: null,
+    reprobe: null,
+    ...overrides,
+  };
+  const byPath = new Map(createRoutes(state).map((route) => [route.path, route.handler]));
+
+  async function call(method, pathWithQuery, payload) {
+    const url = new URL(pathWithQuery, 'http://127.0.0.1:61155');
+    const route = byPath.get(url.pathname);
+    assert.equal(typeof route, 'function', '路由未注册：' + url.pathname);
+    let captured;
+    const res = {
+      writableEnded: false,
+      headersSent: false,
+      writeHead(status) {
+        captured = { status };
+      },
+      end(body) {
+        if (body !== undefined) captured.body = JSON.parse(body);
+        this.writableEnded = true;
+        this.headersSent = true;
+      },
+    };
+    let req;
+    if (method === 'GET') {
+      req = {
+        method: 'GET',
+        url: pathWithQuery,
+        headers: { host: '127.0.0.1:61155' },
+        socket: { remoteAddress: '127.0.0.1' },
+        on() {},
+      };
+    } else {
+      const listeners = new Map();
+      const emit = (event, args) => {
+        for (const handler of listeners.get(event) ?? []) handler(...args);
+      };
+      req = {
+        method: 'POST',
+        url: pathWithQuery,
+        headers: { host: '127.0.0.1:61155', 'content-type': 'application/json' },
+        socket: { remoteAddress: '127.0.0.1' },
+        on(event, handler) {
+          const list = listeners.get(event) ?? [];
+          list.push(handler);
+          listeners.set(event, list);
+          return req;
+        },
+        destroy() {
+          emit('aborted', []);
+        },
+      };
+      queueMicrotask(() => {
+        if (payload !== undefined) emit('data', [Buffer.from(JSON.stringify(payload), 'utf8')]);
+        emit('end', []);
+      });
+    }
+    await route(req, res);
+    return captured;
+  }
+
+  return { state, call };
+}
+
+test('detectWindowsCodegraphBundle 识别 current 独立布局并排除其它情况', async () => {
+  const root = join(sandbox, 'win-bundle', 'current');
+  const shim = join(root, 'bin', 'codegraph.cmd');
+  mkdirSync(join(root, 'bin'), { recursive: true });
+  mkdirSync(join(root, 'lib', 'dist', 'bin'), { recursive: true });
+  writeFileSync(shim, '@echo off\r\n');
+  writeFileSync(join(root, 'node.exe'), '');
+  writeFileSync(join(root, 'lib', 'dist', 'bin', 'codegraph.js'), '');
+
+  const byAbsolute = await detectWindowsCodegraphBundle({
+    platform: 'win32',
+    command: shim,
+  });
+  assert.ok(byAbsolute !== null);
+  assert.equal(byAbsolute.root.toLowerCase(), root.toLowerCase());
+  assert.equal(byAbsolute.shim.toLowerCase(), shim.toLowerCase());
+
+  const lookedUp = [];
+  const byPath = await detectWindowsCodegraphBundle({
+    platform: 'win32',
+    command: 'codegraph',
+    subprocess: {
+      async resolveExecutable(name) {
+        lookedUp.push(name);
+        return shim;
+      },
+    },
+  });
+  assert.ok(byPath !== null);
+  assert.deepEqual(lookedUp, ['codegraph']);
+
+  assert.equal(await detectWindowsCodegraphBundle({ platform: 'linux', command: shim }), null);
+  assert.equal(
+    await detectWindowsCodegraphBundle({ platform: 'win32', command: join(sandbox, 'npm', 'codegraph.cmd') }),
+    null,
+  );
+  rmSync(join(root, 'node.exe'));
+  assert.equal(await detectWindowsCodegraphBundle({ platform: 'win32', command: shim }), null);
+});
+
+test('buildWindowsBundleUpdateScript 使用目录原子换名、版本校验与回滚', () => {
+  const script = buildWindowsBundleUpdateScript({
+    bundleRoot: 'C:\\Users\\demo\\AppData\\Local\\codegraph\\current',
+    version: 'v1.6.7',
+    arch: 'x64',
+  });
+  assert.match(script, /releases\/download\/v1\.6\.7\/codegraph-win32-x64\.zip/);
+  assert.match(script, /Rename-Item -LiteralPath \$dest -NewName \$backupName/);
+  assert.match(script, /Move-Item -LiteralPath \$src -Destination \$dest/);
+  assert.match(script, /ROLLED_BACK/);
+  assert.match(script, /UPGRADE_OK/);
+  assert.match(script, /Expand-Archive/);
+  assert.match(script, /Invoke-WebRequest -UseBasicParsing/);
+  assert.equal(script.includes('Copy-Item'), false, '不得再用会覆盖被锁文件的 Copy-Item');
+  assert.ok(script.includes("$dest = 'C:\\Users\\demo\\AppData\\Local\\codegraph\\current'"));
+  assert.ok(script.includes("$version = '1.6.7'"));
+});
+
+test('runWindowsBundleUpdate 通过 PowerShell EncodedCommand 执行并支持自定义下载地址', async () => {
+  let spawned;
+  const fake = {
+    spawn(options) {
+      spawned = options;
+      return valueHandle({ stdoutValue: 'UPGRADE_OK 1.6.7\r\nBACKUP C:\\x\\current.old-1\r\n', stderrValue: '' });
+    },
+  };
+  const result = await runWindowsBundleUpdate({
+    subprocess: fake,
+    bundleRoot: 'C:\\Users\\demo\\AppData\\Local\\codegraph\\current',
+    version: '1.6.7',
+    arch: 'arm64',
+    url: 'https://example.invalid/codegraph.zip',
+    timeoutMs: 1000,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(spawned.argv[0], 'powershell.exe');
+  assert.ok(spawned.argv.includes('-NoProfile'));
+  assert.ok(spawned.argv.includes('-EncodedCommand'));
+  const encoded = spawned.argv[spawned.argv.indexOf('-EncodedCommand') + 1];
+  const decoded = Buffer.from(encoded, 'base64').toString('utf16le');
+  assert.ok(decoded.includes("$dest = 'C:\\Users\\demo\\AppData\\Local\\codegraph\\current'"));
+  assert.ok(decoded.includes("$target = 'codegraph-win32-arm64'"));
+  assert.ok(decoded.includes("$url = 'https://example.invalid/codegraph.zip'"));
+  assert.equal(result.stdout.includes('UPGRADE_OK'), true);
+
+  const invalid = await runWindowsBundleUpdate({
+    subprocess: fake,
+    bundleRoot: 'C:\\x\\current',
+    version: 'latest; rm -rf /',
+  });
+  assert.equal(invalid.ok, false);
+  assert.match(invalid.error, /版本号不合法/);
+});
+
+test('POST /version Windows 独立包走原子目录换名而不是 codegraph upgrade', { skip: process.platform !== 'win32' }, async () => {
+  const root = join(sandbox, 'route-bundle', 'current');
+  mkdirSync(join(root, 'bin'), { recursive: true });
+  mkdirSync(join(root, 'lib', 'dist', 'bin'), { recursive: true });
+  const shim = join(root, 'bin', 'codegraph.cmd');
+  writeFileSync(shim, '@echo off\r\n');
+  writeFileSync(join(root, 'node.exe'), '');
+  writeFileSync(join(root, 'lib', 'dist', 'bin', 'codegraph.js'), '');
+
+  const spawned = [];
+  let probes = 0;
+  const subprocess = {
+    async resolveExecutable(name) {
+      if (name === 'codegraph') return shim;
+      throw new Error('unexpected resolve: ' + name);
+    },
+    spawn(options) {
+      spawned.push(options);
+      return valueHandle({ stdoutValue: 'UPGRADE_OK 1.6.7\r\nBACKUP C:\\temp\\current.old-1\r\n', stderrValue: '' });
+    },
+  };
+  const harness = versionRouteHarness({
+    cli: { available: true, version: '1.5.0', error: '', layout: 'node-entry', probedAt: Date.now() },
+    config: { enabled: true, cliTimeoutMs: 1000, indexTimeoutMs: 1000, command: 'codegraph' },
+    subprocess,
+  });
+  harness.state.reprobe = async () => {
+    probes += 1;
+    harness.state.cli = {
+      ...harness.state.cli,
+      available: true,
+      version: probes >= 2 ? '1.6.7' : '1.5.0',
+      probedAt: Date.now(),
+    };
+    return harness.state.cli;
+  };
+
+  const response = await harness.call('POST', '/api/dsh-codegraph/version', {
+    action: 'update',
+    version: '1.6.7',
+  });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.ok, true, JSON.stringify(response.body));
+  assert.equal(response.body.version, '1.6.7');
+  assert.equal(harness.state.calls.length, 0, 'Windows 独立包不应调用 codegraph upgrade');
+  assert.equal(spawned.length, 1);
+  assert.equal(spawned[0].argv[0], 'powershell.exe');
+  const encoded = spawned[0].argv[spawned[0].argv.indexOf('-EncodedCommand') + 1];
+  const decoded = Buffer.from(encoded, 'base64').toString('utf16le');
+  assert.ok(decoded.includes(root.replace(/'/g, "''")));
+});

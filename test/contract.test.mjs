@@ -1,6 +1,6 @@
 // @AI-Begin X1u1Y 20261126 Claude Code
 /**
- * 契约一致性：清单字段、patch、locale、19 条路由、插件导出、AI 标记配对。
+ * 契约一致性：清单字段、patch、locale、21 条路由、插件导出、AI 标记配对。
  *
  * 这些断言不碰 ~/.dsh，也不启动子进程——它们只回答「交付物是否自洽」，
  * 属于任何环境都应该全绿的那一类。
@@ -78,13 +78,13 @@ test('locale：meta.title 与 meta.description 非空，且不写 detail', () =>
 // @AI-Begin X5y5C 20261126 Claude Code
 // @AI-Begin Ga1bC 20261126 Claude Code
 // @AI-Begin mVVDR 20261215 Claude Code
-test('19 条路由与契约 §3.7 完全一致', () => {
+test('21 条路由与契约 §3.7 完全一致', () => {
 // @AI-End mVVDR 20261215 Claude Code
 // @AI-End Ga1bC 20261126 Claude Code
   assert.equal(ROUTES_PREFIX, '/api/dsh-codegraph');
   // @AI-Begin Ga2dE 20261126 Claude Code
   // @AI-Begin ZEZd5 20261215 Claude Code
-  assert.equal(ROUTE_SPECS.length, 19);
+  assert.equal(ROUTE_SPECS.length, 21);
   // @AI-End ZEZd5 20261215 Claude Code
   // @AI-End Ga2dE 20261126 Claude Code
 
@@ -108,6 +108,8 @@ test('19 条路由与契约 §3.7 完全一致', () => {
     'POST /settings',
     'POST /reprobe',
     'POST /cancel',
+    'GET /version',
+    'POST /version',
     'GET /diagnose',
     // @AI-Begin Ga3fG 20261126 Claude Code
     'GET /graph',

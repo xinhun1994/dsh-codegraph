@@ -10,6 +10,7 @@
 3. **会话头部入口**：会话头部提供「CodeGraph」按钮，点击后跳转到当前会话所属工程的 CodeGraph 主面板（`main` 面板 key = `codegraph`）。
 <!-- @AI-End XUDTr 20261215 Claude Code -->
 4. **插件版本区**：面板页脚展示本插件的本地版本与 GitHub Release 最新版本，有新版本时提供一键升级；检测与升级复用 `dsh-plugin-groups` 的版本中心同源路由，路由不可用时降级提示「版本中心未启用」。
+5. **CodeGraph CLI 版本区**：面板顶部拉取 npm 上的最新 CodeGraph 版本并与本机 CLI 版本比较；有新版可点击「更新」，本机没有 CodeGraph 时可点击「安装」（`npm install -g @colbymchenry/codegraph@<version|latest>`），完成后自动重新探测并校验实际生效版本。普通布局更新走 `codegraph upgrade <version>`；Windows 独立安装包改为下载校验后整目录原子切换，避免运行中的 MCP 服务锁定 `codegraph-kernel.node` 时 Copy-Item 覆盖失败并留下半更新目录。
 
 ## 为什么需要它
 
@@ -113,6 +114,8 @@ config:
 | POST | `/settings` | 改开关与默认项目 `{ announceToAgent?, usageGuidance?, defaultPath? }` |
 | POST | `/reprobe` | 重新跑 `<command> --version` |
 | POST | `/cancel` | 取消进行中的 CLI `{ path? }`（`{}` = 全部） |
+| GET | `/version?force=1` | 本机 CodeGraph CLI 版本与 npm 最新版本对比；`force=1` 绕过 5 分钟内存缓存 |
+| POST | `/version` | 手动安装或更新 CodeGraph CLI，body `{ action: 'install' \| 'update', version? }` |
 | GET | `/diagnose?path=` | 纯文本诊断报告（不含凭据） |
 | GET | `/graph?path=&level=&focus=&depth=&kinds=&edgeKinds=&includeContains=&limit=` | 代码图谱（只读索引库，见下节） |
 
@@ -122,6 +125,13 @@ config:
 
 `POST /agents` 的 body 为 `{ id, action: 'mount' | 'unmount', path? }`，内部调用 `codegraph install --target <id> --location global --yes` 或 `codegraph uninstall --target <id> --location global --yes --keep-cli`，挂载作用域为该 Agent 的用户级（全局）配置。DSH 由本插件随会话自动挂载，是内置条目，不支持手动挂载/卸载；CLI 不可用或执行失败时返回 `200 { ok:false }`。
 <!-- @AI-End iC7j3 20261216 Claude Code -->
+
+### CodeGraph CLI 安装与更新
+
+- `GET /version` 先重新探测本机 `codegraph --version`，同时用 Node 内建 `fetch` 查询 `https://registry.npmjs.org/@colbymchenry/codegraph/latest`；registry 查询结果缓存 5 分钟（失败不缓存），查询失败仍返回 `ok:true` 并带 `error`，面板保留本机版本显示。
+- `POST /version` 已安装时先探测布局：Windows 独立安装包（`<installDir>\current\bin\codegraph.cmd`）下载 `https://github.com/colbymchenry/codegraph/releases/download/v<version>/codegraph-win32-<arch>.zip`，在临时目录解压并校验包版本后，将原 `current` 整目录改名为 `current.old-<随机>` 备份，再把新目录移入 `current` 并用新 `codegraph.cmd --version` 冒烟；冒烟失败自动把备份改回 `current`。这不会覆盖运行中进程正在使用的 `node.exe` / `codegraph-kernel.node`，旧进程继续持有已改名的备份目录；成功后的 `current.old-<随机>` 可在重启 DSH 后删除。其它布局仍执行 `codegraph upgrade <version>`（不传 `version` 时先查 npm 最新版）；未安装时执行 `npm install -g @colbymchenry/codegraph@<version|latest>`（Windows 经 `cmd.exe /d /s /c` 启动 `npm.cmd`）。
+- 安装或更新完成后重新探测 CLI；若命令成功但实际解析到的版本仍低于目标版本（例如 PATH 上被另一份旧安装遮蔽），返回 `200 { ok:false }` 并提示旧版本，不误报成功。
+- 执行超时复用 `indexTimeoutMs`（默认 600000ms）；同一插件实例同时只允许一个安装/更新任务。
 
 ## 代码图谱
 

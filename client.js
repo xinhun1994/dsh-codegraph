@@ -61,6 +61,7 @@ window.__ModuleLoader__.load({
       settings: `${ROUTES}/settings`,
       reprobe: `${ROUTES}/reprobe`,
       cancel: `${ROUTES}/cancel`,
+      version: `${ROUTES}/version`,
       diagnose: `${ROUTES}/diagnose`,
       // @AI-Begin Gh4mQ 20261126 Claude Code
       graph: `${ROUTES}/graph`,
@@ -302,6 +303,23 @@ window.__ModuleLoader__.load({
       'version.checkFailed': '检查失败',
       'version.centerMissing': '版本中心未启用',
       'version.confirm': '确认升级 dsh-codegraph 到最新版本？',
+      'section.cliVersion': 'CodeGraph CLI',
+      'cliVersion.installed': '已安装',
+      'cliVersion.notInstalled': '未安装',
+      'cliVersion.local': '本机版本',
+      'cliVersion.latest': '最新版本',
+      'cliVersion.upToDate': '已是最新',
+      'cliVersion.hasUpdate': '有新版本',
+      'cliVersion.install': '安装',
+      'cliVersion.installing': '安装中…',
+      'cliVersion.update': '更新',
+      'cliVersion.updating': '更新中…',
+      'cliVersion.check': '检查更新',
+      'cliVersion.checking': '检查中…',
+      'cliVersion.installDone': '安装完成：{version}',
+      'cliVersion.updateDone': '更新完成：{version}',
+      'cliVersion.checkFailed': '检查最新版本失败',
+      'cliVersion.hint': '更新会下载新版并安全替换安装目录（Windows 独立安装包整目录切换）；安装通过 npm 全局安装 @colbymchenry/codegraph。',
       // @AI-Begin Jk2wF 20261126 Claude Code
       'section.graph': '代码图谱',
       'graph.levelAria': '图谱级别',
@@ -498,6 +516,23 @@ window.__ModuleLoader__.load({
       'version.checkFailed': 'Check failed',
       'version.centerMissing': 'Version center is not enabled',
       'version.confirm': 'Upgrade dsh-codegraph to the latest version?',
+      'section.cliVersion': 'CodeGraph CLI',
+      'cliVersion.installed': 'Installed',
+      'cliVersion.notInstalled': 'Not installed',
+      'cliVersion.local': 'Local version',
+      'cliVersion.latest': 'Latest version',
+      'cliVersion.upToDate': 'Up to date',
+      'cliVersion.hasUpdate': 'Update available',
+      'cliVersion.install': 'Install',
+      'cliVersion.installing': 'Installing…',
+      'cliVersion.update': 'Update',
+      'cliVersion.updating': 'Updating…',
+      'cliVersion.check': 'Check for updates',
+      'cliVersion.checking': 'Checking…',
+      'cliVersion.installDone': 'Installed: {version}',
+      'cliVersion.updateDone': 'Updated: {version}',
+      'cliVersion.checkFailed': 'Failed to check the latest version',
+      'cliVersion.hint': 'Updates download the new release and swap the install safely (atomic directory swap for the Windows bundle); installation runs a global npm install of @colbymchenry/codegraph.',
       // @AI-Begin Wm6tR 20261126 Claude Code
       'section.graph': 'Code graph',
       'graph.levelAria': 'Graph level',
@@ -1083,6 +1118,7 @@ window.__ModuleLoader__.load({
       '.cg-versionMsg{min-width:0;overflow-wrap:anywhere}',
       '.cg-versionMsg[data-tone="ok"]{color:var(--cg-accent)}',
       '.cg-versionMsg[data-tone="error"]{color:#111111;font-weight:600}',
+      '.cg-cliResult{margin:8px 0 0;font-size:13px;line-height:1.6}',
       '.cg-versionSpacer{flex:1 1 auto}',
       '@media (max-width:760px){.cg-version{gap:4px 8px}}',
       '@media (max-height:520px){.cg-version{gap:2px 8px}.cg-footer{margin-top:24px;padding-top:8px}}',
@@ -3023,6 +3059,150 @@ window.__ModuleLoader__.load({
           : null);
     }
 
+    /**
+     * CodeGraph CLI 版本区：展示本机版本与 npm 最新版本，缺失时可一键安装，有新版时可手动更新。
+     * 版本查询与安装/更新均走 Host 的 `/version` 路由；成功后通知页面刷新 CLI 探测状态。
+     * @param props - `onCliChanged` 成功后的回调。
+     * @returns CLI 版本区元素。
+     */
+    function CliVersionSection({ onCliChanged }) {
+      const [info, setInfo] = React.useState(null);
+      const [phase, setPhase] = React.useState('loading');
+      const [checkError, setCheckError] = React.useState(null);
+      const [query, setQuery] = React.useState({ tick: 0, force: false });
+      const [action, setAction] = React.useState({ phase: 'idle', error: null, version: '', kind: '' });
+
+      React.useEffect(() => {
+        let alive = true;
+        setPhase((current) => (current === 'loading' ? 'loading' : 'refreshing'));
+        setCheckError(null);
+        requestJson(withQuery(API.version, query.force === true ? { force: 1 } : {}))
+          .then((body) => {
+            if (!alive) return;
+            setInfo(body);
+            setPhase('ready');
+            setCheckError(null);
+          })
+          .catch((caught) => {
+            if (!alive) return;
+            setPhase('ready');
+            setCheckError(toError(caught));
+          });
+        return () => {
+          alive = false;
+        };
+      }, [query]);
+
+      const recheck = () => {
+        if (action.phase === 'running') return;
+        setQuery((current) => ({ tick: current.tick + 1, force: true }));
+      };
+
+      const runAction = async () => {
+        if (action.phase === 'running' || info === null) return;
+        const installed = info.installed === true;
+        const kind = installed ? 'update' : 'install';
+        const latest = typeof info.latest === 'string' ? info.latest.trim() : '';
+        setAction({ phase: 'running', error: null, version: '', kind });
+        try {
+          const body = await requestJson(API.version, {
+            method: 'POST',
+            body: { action: kind, ...(latest !== '' ? { version: latest } : {}) },
+          });
+          const version = typeof body.version === 'string' && body.version !== '' ? body.version : latest;
+          setAction({ phase: 'done', error: null, version, kind });
+          if (typeof onCliChanged === 'function') onCliChanged();
+          setQuery((current) => ({ tick: current.tick + 1, force: true }));
+        } catch (caught) {
+          setAction({ phase: 'failed', error: toError(caught), version: '', kind });
+          setQuery((current) => ({ tick: current.tick + 1, force: true }));
+        }
+      };
+
+      const checking = phase === 'loading' || phase === 'refreshing';
+      const running = action.phase === 'running';
+      const busy = checking || running;
+      const installed = info !== null && info.installed === true;
+      const current = info !== null && typeof info.current === 'string' ? info.current : '';
+      const latest = info !== null && typeof info.latest === 'string' ? info.latest : '';
+      const hasUpdate = installed && info.hasUpdate === true;
+      const registryError = info !== null && typeof info.error === 'string' ? info.error : '';
+      const localText = info === null
+        ? t('value.none')
+        : (installed ? (current !== '' ? current : t('value.none')) : t('cliVersion.notInstalled'));
+      const latestText = latest !== '' ? latest : t('value.none');
+      let statusText;
+      if (info === null) statusText = checking ? t('label.loading') : t('cliVersion.checkFailed');
+      else if (!installed) statusText = t('cliVersion.notInstalled');
+      else if (hasUpdate) statusText = t('cliVersion.hasUpdate');
+      else if (latest !== '') statusText = t('cliVersion.upToDate');
+      else statusText = t('cliVersion.checkFailed');
+      const statusKind = info === null
+        ? (checking ? 'none' : 'error')
+        : (!installed ? 'none' : (hasUpdate ? 'update' : (latest !== '' ? 'ok' : 'error')));
+      const resultText = action.phase === 'done'
+        ? t(action.kind === 'install' ? 'cliVersion.installDone' : 'cliVersion.updateDone', {
+          version: action.version !== '' ? action.version : t('value.none'),
+        })
+        : '';
+      const installLabel = running && action.kind === 'install' ? t('cliVersion.installing') : t('cliVersion.install');
+      const updateLabel = running && action.kind === 'update' ? t('cliVersion.updating') : t('cliVersion.update');
+
+      return h('section', { className: 'cg-section' },
+        h('h2', { className: 'cg-sectionTitle' },
+          h('span', null, t('section.cliVersion')),
+          h('span', { className: 'cg-sectionMeta' },
+            info === null ? '' : (installed ? t('cliVersion.installed') + ' · ' + localText : t('cliVersion.notInstalled')))),
+        h('div', { className: 'cg-surface' },
+          h('div', { className: 'cg-version' },
+            h('span', { className: 'cg-versionTitle' }, t('section.cliVersion')),
+            h('span', { className: 'cg-kv' },
+              t('cliVersion.local') + ' ',
+              h('span', { className: 'cg-versionValue cg-mono' }, localText)),
+            h('span', { className: 'cg-kv' },
+              t('cliVersion.latest') + ' ',
+              h('span', { className: 'cg-versionValue cg-mono' }, latestText)),
+            h('span', { className: 'cg-versionState', 'data-state': statusKind }, statusText),
+            h('span', { className: 'cg-versionSpacer' }),
+            info !== null && !installed
+              ? h('button', {
+                type: 'button',
+                className: 'cg-btn cg-btn--sm cg-btn--primary',
+                disabled: busy,
+                'aria-busy': running && action.kind === 'install' ? 'true' : undefined,
+                onClick: () => {
+                  void runAction();
+                },
+              }, installLabel)
+              : null,
+            installed && hasUpdate
+              ? h('button', {
+                type: 'button',
+                className: 'cg-btn cg-btn--sm cg-btn--primary',
+                disabled: busy,
+                'aria-busy': running && action.kind === 'update' ? 'true' : undefined,
+                onClick: () => {
+                  void runAction();
+                },
+              }, updateLabel)
+              : null,
+            h('button', {
+              type: 'button',
+              className: 'cg-btn cg-btn--sm',
+              disabled: busy,
+              onClick: recheck,
+            }, checking ? t('cliVersion.checking') : t('cliVersion.check'))),
+          registryError === ''
+            ? null
+            : h('p', { className: 'cg-errorHint', role: 'alert' }, t('cliVersion.checkFailed') + '：' + registryError),
+          checkError === null ? null : h(ErrorBar, { error: checkError }),
+          action.error === null ? null : h(ErrorBar, { error: action.error }),
+          resultText === ''
+            ? null
+            : h('p', { className: 'cg-versionMsg cg-cliResult', 'data-tone': 'ok', role: 'status' }, resultText),
+          h('p', { className: 'cg-hint' }, t('cliVersion.hint'))));
+    }
+
     // @AI-Begin Pg9mH 20261126 Claude Code
     /**
      * 面板主体：首屏 `/settings` → 并发 `/projects` + `/status` + `/agents`；
@@ -3515,6 +3695,11 @@ window.__ModuleLoader__.load({
               void setDefaultProject();
             },
             busy: settingsBusy,
+          }),
+          h(CliVersionSection, {
+            onCliChanged: () => {
+              void refreshAll(activePath, { preserveError: true });
+            },
           }),
           h(StatusSection, { status: statusBody, loading, warnings }),
           h(MaintainSection, {

@@ -157,6 +157,7 @@ export function apply(ctx, rawConfig) {
       startedAt: Date.now(),
       config,
       settings,
+      subprocess: hasSubprocess === true ? subprocess : null,
       pool: null,
       runner: null,
       cli: { available: null, version: '', error: '', layout: '', probedAt: 0 },
